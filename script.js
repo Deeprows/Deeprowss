@@ -36,6 +36,8 @@ document.addEventListener("DOMContentLoaded", function () {
   var allPostsContainer =
     document.getElementById("allPosts");
 
+  var matchoraSchedule = [];
+
 
   /* =====================================
      CACHE-BUSTING HELPER
@@ -589,6 +591,119 @@ document.addEventListener("DOMContentLoaded", function () {
   }
 
 
+
+  function normalizeTeamName(value) {
+    return String(value || "").toLowerCase()
+      .replace(/\b(fc|cf|sc|afc|club)\b/g, "")
+      .replace(/[^a-z0-9]/g, "");
+  }
+
+  function getMatchoraEvent(post) {
+    var home=normalizeTeamName(post.home), away=normalizeTeamName(post.away);
+    if(!home||!away)return null;
+    var fixtureTime=post.matchTime?new Date(post.matchTime).getTime():0;
+    var matches=matchoraSchedule.filter(function(event){
+      var eh=normalizeTeamName(event.home||event.home_team), ea=normalizeTeamName(event.away||event.away_team);
+      if(!eh||!ea||!((eh===home&&ea===away)||(eh===away&&ea===home)))return false;
+      var raw=event.kickoff||event.start_time||event.timestamp||0;
+      var eventTime=typeof raw==="string"&&isNaN(Number(raw))?new Date(raw).getTime():Number(raw);
+      if(eventTime&&eventTime<1e12)eventTime*=1000;
+      return !fixtureTime||!eventTime||Math.abs(eventTime-fixtureTime)<=86400000;
+    });
+    matches.sort(function(a,b){
+      var al=/live|1h|2h|ht/i.test(String(a.status||"")), bl=/live|1h|2h|ht/i.test(String(b.status||""));
+      return al!==bl?(al?-1:1):((b.channels||[]).length-(a.channels||[]).length);
+    });
+    return matches[0]||null;
+  }
+
+  function getMatchoraChannels(post) {
+    var event=getMatchoraEvent(post);
+    return event&&Array.isArray(event.channels)?event.channels.map(function(c){
+      return {name:c.name||c.channel_name||"Live channel",url:c.embed_url||c.url||c.stream_url||"",
+        country:c.country||"",language:c.lang||c.language||"",quality:c.quality||"",
+        playing:c.playing===true,dead:c.dead===true};
+    }).filter(function(c){return c.url&&!c.dead;}):[];
+  }
+
+  function getManualStreams(post) {
+    var result=[];
+    function add(name,url){
+      url=String(url||"").trim();
+      if(!url||result.some(function(x){return x.url===url;}))return;
+      result.push({name:name||("Alt stream "+(result.length+1)),url:url});
+    }
+    (Array.isArray(post.manualStreams)?post.manualStreams:[]).forEach(function(s){
+      if(s&&s.url)add(String(s.name||"").trim(),s.url);
+    });
+    add("Primary URL",post.embedUrl);
+    add("Alt stream 1",post.alternativeEmbedUrl);
+    (Array.isArray(post.altUrls)?post.altUrls:[]).forEach(function(u){add("",u);});
+    return result;
+  }
+
+  function createStreamSourceSummary(post) {
+    var m=getMatchoraChannels(post), u=getManualStreams(post);
+    if(!m.length&&!u.length)return "";
+    return '<div class="match-stream-sources">'+
+      (m.length?'<span class="stream-source-pill matchora-source"><b>STREAM 1</b><small>MATCHORA · '+m.length+'</small></span>':'')+
+      (u.length?'<span class="stream-source-pill manual-source"><b>STREAM 2</b><small>MY CHANNELS · '+u.length+'</small></span>':'')+
+      '</div>';
+  }
+
+  function loadMatchoraSchedule() {
+    return fetch("https://matchora.st/api/v1/schedule?watchable=1&_="+Date.now(),
+      {cache:"no-store",mode:"cors",headers:{"Accept":"application/json"}})
+      .then(function(r){if(!r.ok)throw new Error("Schedule HTTP "+r.status);return r.json();})
+      .then(function(p){
+        var events=Array.isArray(p)?p:(p.events||p.data||p.schedule||[]);
+        if(!Array.isArray(events))throw new Error("Unexpected schedule response");
+        matchoraSchedule=events;return events;
+      }).catch(function(e){console.warn("Matchora schedule unavailable; manual streams remain.",e);return matchoraSchedule;});
+  }
+
+  function openMatchStreamPicker(title,matchora,manual) {
+    var modal=document.getElementById("embedModal"), heading=document.getElementById("modalTitle"),
+      area=document.getElementById("embedArea");
+    if(!modal||!area)return;
+    heading.textContent=title||"Choose a stream";area.innerHTML="";
+    var picker=document.createElement("div"),tabs=document.createElement("div"),list=document.createElement("div");
+    picker.className="match-stream-picker";tabs.className="match-stream-tabs";list.className="match-stream-list";
+    function show(source){
+      list.innerHTML="";
+      Array.prototype.forEach.call(tabs.children,function(t){t.classList.toggle("active",t.dataset.source===source);});
+      var rows=source==="matchora"?matchora:manual;
+      rows.forEach(function(c,i){
+        var b=document.createElement("button");b.type="button";b.className="match-stream-row";
+        b.innerHTML='<span class="match-stream-row-icon">▶</span><span class="match-stream-row-copy"><b></b><small></small></span>'+
+          (c.quality?'<span class="match-stream-quality"></span>':'')+'<span class="match-stream-row-play">▶</span>';
+        b.querySelector("b").textContent=c.name||("Alt stream "+(i+1));
+        b.querySelector("small").textContent=[c.country,c.language].filter(Boolean).join(" · ")||
+          (source==="matchora"?"Matchora live channel":"Manually added URL");
+        var q=b.querySelector(".match-stream-quality");if(q)q.textContent=c.quality;
+        b.addEventListener("click",function(){window.openEmbed(title+" · "+(c.name||"Live channel"),c.url,"");});
+        list.appendChild(b);
+      });
+      if(!rows.length)list.textContent="No channels available.";
+    }
+    function addTab(source,label,count){
+      var b=document.createElement("button");b.type="button";b.className="match-stream-tab";
+      b.dataset.source=source;b.textContent=label+" · "+count;
+      b.addEventListener("click",function(){show(source);});tabs.appendChild(b);
+    }
+    if(matchora.length)addTab("matchora","STREAM 1 · MATCHORA",matchora.length);
+    if(manual.length)addTab("manual","STREAM 2 · MY CHANNELS",manual.length);
+    picker.appendChild(tabs);picker.appendChild(list);area.appendChild(picker);
+    var old=modal.querySelector(".video-controls");if(old)old.remove();
+    var controls=document.createElement("div");controls.className="video-controls";
+    var close=document.createElement("button");close.type="button";close.className="screen-switch-btn";
+    close.textContent="Close";close.addEventListener("click",window.closeEmbed);controls.appendChild(close);
+    area.insertAdjacentElement("afterend",controls);
+    modal.classList.add("open");modal.setAttribute("aria-hidden","false");document.body.style.overflow="hidden";
+    show(matchora.length?"matchora":"manual");
+  }
+
+
   /* =====================================
      LOAD POSTS.JSON - ALWAYS FRESH
   ===================================== */
@@ -711,14 +826,13 @@ document.addEventListener("DOMContentLoaded", function () {
         );
 
 
-        displayLivePosts(posts);
+        loadMatchoraSchedule().then(function () {
+          displayLivePosts(posts);
+          displayAllPosts(posts);
+        });
 
         displayHighlightPosts(posts);
-
         displayMoviePosts(posts);
-
-        displayAllPosts(posts);
-
         updateFootballCountdowns();
 
       }
@@ -1037,6 +1151,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
               ) +
 
+              createStreamSourceSummary(post) +
+
               '<button ' +
 
                 'type="button" ' +
@@ -1056,6 +1172,9 @@ document.addEventListener("DOMContentLoaded", function () {
                   ) +
 
                 '" ' +
+
+                'data-manual-streams="' + escapeHTML(JSON.stringify(post.manualStreams || [])) + '" ' +
+                'data-alt-urls="' + escapeHTML(JSON.stringify(post.altUrls || [])) + '" ' +
 
                 'data-title="' +
 
@@ -1619,6 +1738,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
           ) +
 
+          createStreamSourceSummary(post) +
+
           '<button ' +
 
             'type="button" ' +
@@ -1813,6 +1934,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
               '" ' +
 
+              'data-manual-streams="' + escapeHTML(JSON.stringify(post.manualStreams || [])) + '" ' +
+              'data-alt-urls="' + escapeHTML(JSON.stringify(post.altUrls || [])) + '" ' +
+
               'data-title="' +
 
                 escapeHTML(
@@ -1880,19 +2004,18 @@ document.addEventListener("DOMContentLoaded", function () {
               ) || "Video";
 
 
-            var isLiveButton =
-              this.classList.contains(
-                "watch-btn"
-              );
-
-
-            openEmbed(
-              title,
-              url,
-              isLiveButton
-                ? altUrl
-                : ""
-            );
+            var isLiveButton=this.classList.contains("watch-btn");
+            if(isLiveButton){
+              var card=this.closest(".live-card"), teams=card?card.querySelectorAll(".teams strong"):[];
+              var post={home:teams[0]?teams[0].textContent:"",away:teams[1]?teams[1].textContent:"",
+                matchTime:card&&card.querySelector(".match-countdown")?card.querySelector(".match-countdown").getAttribute("data-match-time"):"",
+                embedUrl:url,alternativeEmbedUrl:altUrl};
+              try{post.manualStreams=JSON.parse(this.getAttribute("data-manual-streams")||"[]");
+                post.altUrls=JSON.parse(this.getAttribute("data-alt-urls")||"[]");}catch(e){}
+              var channels=getMatchoraChannels(post), manual=getManualStreams(post);
+              if(channels.length||manual.length>1){openMatchStreamPicker(title,channels,manual);return;}
+            }
+            openEmbed(title,url,isLiveButton?altUrl:"");
 
           };
 
