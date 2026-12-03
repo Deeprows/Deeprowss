@@ -1710,7 +1710,12 @@
       card.appendChild(icon);
       card.appendChild(copy);
       card.appendChild(play);
-      card.addEventListener("click", function () { setActiveChannel(card); });
+      card.addEventListener("click", function () {
+        const original = allChannelButtons().find(function (item) {
+          return (item.dataset.url || "").trim() === (card.dataset.url || "").trim();
+        });
+        setActiveChannel(original || card);
+      });
       relatedList.appendChild(card);
     });
     relatedMore.hidden = count <= relatedPreview;
