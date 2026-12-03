@@ -1739,8 +1739,8 @@
       if (!item || item.is_nsfw === true || !item.name) return;
       const streams = (Array.isArray(item.streams) ? item.streams : [])
         .filter(function (stream) {
-          return stream && stream.url &&
-            (!stream.health || stream.health.status === "online");
+          return stream && stream.url && stream.health &&
+            stream.health.status === "online";
         })
         .sort(function (a, b) { return (Number(b.rank) || 0) - (Number(a.rank) || 0); });
       if (streams.length) {
@@ -1748,7 +1748,9 @@
         streams.slice(0, 2).forEach(function (stream, index) {
           const label = index === 0 ? item.name : item.name + " · Backup";
           const cats = Array.isArray(item.categories) ? item.categories : [];
-          result.push(makeChannel(label, stream.url, cats[0] || "General",
+          const order = ["sports","news","kids","animation","movies","series","classic","music","documentary","science","education","entertainment","comedy","lifestyle","culture","relax","outdoor","travel","cooking","family","religious","general","public"];
+          const chosen = order.find(function (key) { return cats.indexOf(key) !== -1; }) || "General";
+          result.push(makeChannel(label, stream.url, chosen,
             "IPTV Nexus", item.country || "", stream.quality || item.best_quality || ""));
         });
       }
@@ -1792,6 +1794,8 @@
       seen.add(channel.url);
       return true;
     });
+
+    if (!unique.length) return;
 
     const groups = new Map();
     unique.forEach(function (channel) {
