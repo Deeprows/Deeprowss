@@ -655,7 +655,24 @@
 .tv-sources-heading{margin-bottom:18px}
 .tv-sources-heading h2 span{color:var(--accent)}
 .tv-channel-dynamic .tv-channel-status{max-width:105px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:600px){.tv-live-sources{margin-top:30px;padding-top:20px}.tv-channel-dynamic .tv-channel-status{font-size:7px;padding:4px 5px}}
+
+/* Related TV channels below the active player */
+.tv-related{display:none;margin:18px 0 8px;padding:18px;background:linear-gradient(145deg,#10141b,#0c1016);border:1px solid var(--line);border-radius:15px}
+.tv-related.is-visible{display:block}
+.tv-related-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:13px}
+.tv-related-heading h2{margin:0;font-size:14px;font-weight:900;letter-spacing:.7px}
+.tv-related-heading h2:before{content:"";display:inline-block;width:4px;height:18px;margin-right:9px;vertical-align:-4px;border-radius:4px;background:var(--accent)}
+.tv-related-count{color:var(--muted);font-size:12px;font-weight:800}
+.tv-related-list{display:grid;grid-template-columns:1fr;gap:9px}
+.tv-related-channel{width:100%;min-width:0;display:flex;align-items:center;gap:12px;padding:10px 13px;text-align:left;color:var(--text);background:var(--surface-2);border:1px solid var(--line);border-radius:13px}
+.tv-related-channel:hover{border-color:rgba(255,23,68,.45);background:#1b2029}
+.tv-related-icon{width:46px;height:46px;flex:0 0 46px;display:grid;place-items:center;border-radius:11px;background:#07090d;color:var(--accent-2);font-size:22px}
+.tv-related-copy{min-width:0;flex:1}
+.tv-related-copy strong{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:900}
+.tv-related-copy small{display:block;margin-top:3px;color:var(--muted);font-size:11px}
+.tv-related-play{flex:0 0 auto;color:var(--accent);font-size:23px}
+.tv-related-more{display:block;margin:10px auto 0;padding:8px 14px;color:var(--accent-2);background:transparent;border:0;font-size:13px;font-weight:900}
+@media(max-width:600px){.tv-related{margin:14px 0 6px;padding:14px}.tv-related-channel{padding:9px 10px}.tv-related-icon{width:42px;height:42px;flex-basis:42px}}
 </style>
 
 </head>
@@ -846,6 +863,15 @@
         </div>
 
       </div>
+
+      <section class="tv-related" id="tvRelated" aria-live="polite" aria-label="Related TV channels">
+        <div class="tv-related-heading">
+          <h2>RELATED TV CHANNELS</h2>
+          <span class="tv-related-count" id="tvRelatedCount"></span>
+        </div>
+        <div class="tv-related-list" id="tvRelatedList"></div>
+        <button type="button" class="tv-related-more" id="tvRelatedMore" hidden>View more</button>
+      </section>
 
 
       <!-- SEARCH -->
@@ -1627,12 +1653,68 @@
   const playerContainer = document.getElementById("tvPlayerContainer");
   const fullscreenButton = document.getElementById("tvFullscreen");
   const gridRoot = document.querySelector(".tv-player-section .container");
+  const relatedPanel = document.getElementById("tvRelated");
+  const relatedList = document.getElementById("tvRelatedList");
+  const relatedCount = document.getElementById("tvRelatedCount");
+  const relatedMore = document.getElementById("tvRelatedMore");
+  let relatedChannels = [];
+  let showAllRelated = false;
+  const relatedPreview = 8;
   const ownTvUrl = "https://raw.githubusercontent.com/Deeprows/myflutter-app/main/assets/data/tv.json";
   const nexusUrl = "https://dearbulut.github.io/iptv/api/v1/channels.online.json";
   const matchoraUrl = "https://matchora.st/api/v1/channels";
 
   function allChannelButtons() {
     return Array.from(document.querySelectorAll(".tv-channel"));
+  }
+
+  function categoryForButton(button) {
+    if (button.dataset.category) return categoryName(button.dataset.category);
+    const section = button.closest(".tv-category");
+    const heading = section && section.querySelector(".tv-category-heading h2");
+    return categoryName(heading ? heading.textContent : "");
+  }
+
+  function renderRelatedChannels() {
+    if (!relatedPanel || !relatedList) return;
+    relatedList.innerHTML = "";
+    const count = relatedChannels.length;
+    relatedCount.textContent = count ? String(count) : "";
+    if (!count) {
+      relatedPanel.classList.remove("is-visible");
+      return;
+    }
+    relatedPanel.classList.add("is-visible");
+    const visible = showAllRelated ? relatedChannels : relatedChannels.slice(0, relatedPreview);
+    visible.forEach(function (channel) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "tv-related-channel";
+      card.dataset.name = channel.name;
+      card.dataset.url = channel.url;
+      card.dataset.category = channel.category;
+      const icon = document.createElement("span");
+      icon.className = "tv-related-icon";
+      icon.textContent = iconForCategory(channel.category);
+      const copy = document.createElement("span");
+      copy.className = "tv-related-copy";
+      const name = document.createElement("strong");
+      name.textContent = channel.name;
+      const detail = document.createElement("small");
+      detail.textContent = channel.detail || channel.category;
+      copy.appendChild(name);
+      copy.appendChild(detail);
+      const play = document.createElement("span");
+      play.className = "tv-related-play";
+      play.textContent = "▶";
+      card.appendChild(icon);
+      card.appendChild(copy);
+      card.appendChild(play);
+      card.addEventListener("click", function () { setActiveChannel(card); });
+      relatedList.appendChild(card);
+    });
+    relatedMore.hidden = count <= relatedPreview;
+    relatedMore.textContent = showAllRelated ? "Show less" : "View more (" + (count - relatedPreview) + ")";
   }
 
   function setActiveChannel(button) {
@@ -1644,6 +1726,23 @@
       item.classList.toggle("active", item === button);
     });
     channelName.textContent = name;
+    const category = categoryForButton(button);
+    const seen = new Set([url]);
+    relatedChannels = allChannelButtons().filter(function (item) {
+      const itemUrl = (item.dataset.url || "").trim();
+      if (!itemUrl || seen.has(itemUrl) || categoryForButton(item) !== category) return false;
+      seen.add(itemUrl);
+      return true;
+    }).map(function (item) {
+      return {
+        name: item.dataset.name || "Live channel",
+        url: item.dataset.url,
+        category: category,
+        detail: item.dataset.detail || (item.querySelector("small") && item.querySelector("small").textContent) || category
+      };
+    });
+    showAllRelated = false;
+    renderRelatedChannels();
     frame.style.opacity = "0.25";
     frame.src = "about:blank";
     window.setTimeout(function () {
@@ -1833,6 +1932,7 @@
         button.className = "tv-channel tv-channel-dynamic";
         button.dataset.name = channel.name;
         button.dataset.url = channel.url;
+        button.dataset.category = category;
         button.dataset.detail = [channel.source, channel.detail, channel.quality].filter(Boolean).join(" ");
         const top = document.createElement("div");
         top.className = "tv-channel-top";
@@ -1887,7 +1987,15 @@
       }
     });
     renderDynamicChannels(all);
+    // Refresh recommendations if a channel was selected before remote feeds finished loading.
+    const active = document.querySelector(".tv-channel.active");
+    if (active) setActiveChannel(active);
   }
+
+  relatedMore.addEventListener("click", function () {
+    showAllRelated = !showAllRelated;
+    renderRelatedChannels();
+  });
 
   fullscreenButton.addEventListener("click", function () {
     if (document.fullscreenElement) {
