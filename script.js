@@ -636,8 +636,8 @@ document.addEventListener("DOMContentLoaded", function () {
     (Array.isArray(post.manualStreams)?post.manualStreams:[]).forEach(function(s){
       if(s&&s.url)add(String(s.name||"").trim(),s.url);
     });
-    add("Primary URL",post.embedUrl);
-    add("Alt stream 1",post.alternativeEmbedUrl);
+    add("",post.embedUrl);
+    add("",post.alternativeEmbedUrl);
     (Array.isArray(post.altUrls)?post.altUrls:[]).forEach(function(u){add("",u);});
     return result;
   }
@@ -1764,6 +1764,9 @@ document.addEventListener("DOMContentLoaded", function () {
 
             '" ' +
 
+            'data-manual-streams="' + escapeHTML(JSON.stringify(post.manualStreams || [])) + '" ' +
+            'data-alt-urls="' + escapeHTML(JSON.stringify(post.altUrls || [])) + '" ' +
+
             'data-title="' +
 
               escapeHTML(
@@ -2013,7 +2016,7 @@ document.addEventListener("DOMContentLoaded", function () {
               try{post.manualStreams=JSON.parse(this.getAttribute("data-manual-streams")||"[]");
                 post.altUrls=JSON.parse(this.getAttribute("data-alt-urls")||"[]");}catch(e){}
               var channels=getMatchoraChannels(post), manual=getManualStreams(post);
-              if(channels.length||manual.length>1){openMatchStreamPicker(title,channels,manual);return;}
+              if(channels.length||manual.length){openMatchStreamPicker(title,channels,manual);return;}
             }
             openEmbed(title,url,isLiveButton?altUrl:"");
 
